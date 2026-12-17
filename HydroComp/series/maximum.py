@@ -10,66 +10,89 @@ from HydroComp.graphics.hydrogram_annual import HydrogramAnnual
 
 class Maximum(object):
 
-    distribution = 'GEV'
-
+    distribution = "GEV"
 
     def __init__(self, obj, station):
         self.obj = obj
         self.data = self.obj.data
         self.station = station
         self.peaks = self.__annual()
-        #self.fit = None
-        self.dist_gev = Gev(self.peaks['peaks'].values)
-
+        # self.fit = None
+        self.dist_gev = Gev(self.peaks["peaks"].values)
 
     def __annual(self):
-        data_by_year_hydrologic = self.data.groupby(pd.Grouper(
-            freq='AS-%s' % self.obj.month_start_year_hydrologic(self.station)[1]))
-        max_vazao = data_by_year_hydrologic[self.station].max().values
-        idx_vazao = data_by_year_hydrologic[self.station].idxmax().values
+        freq = "YS-%s" % self.obj.month_start_year_hydrologic(self.station)[1]
+        grupos = self.data[self.station].groupby(pd.Grouper(freq=freq))
 
-        self.peaks = pd.DataFrame(max_vazao, index=idx_vazao, columns=['peaks'])
+        anos_validos = []
+        for ano, grupo in grupos:
+            if grupo.notna().any():
+                anos_validos.append(ano)
+
+        intervalos = []
+        inicio = anos_validos[0]
+        anterior = anos_validos[0]
+        for ano in anos_validos[1:]:
+            if ano.year - anterior.year > 1:
+                intervalos.append((inicio, anterior))
+                inicio = ano
+            anterior = ano
+        intervalos.append((inicio, anterior))
+
+        resultados = []
+        for inicio, fim in intervalos:
+            dados = self.data.loc[
+                (self.data.index >= inicio)
+                & (self.data.index < fim + pd.DateOffset(years=1))
+            ]
+            grupos = dados.groupby(pd.Grouper(freq=freq))
+            max_vazao = grupos[self.station].max()
+            idx_vazao = grupos[self.station].idxmax()
+            resultados.append(
+                pd.DataFrame({"peaks": max_vazao.values}, index=idx_vazao.values)
+            )
+
+        self.peaks = pd.concat(resultados).sort_index()
         return self.peaks
 
     def mvs(self):
         try:
             peaks = self.peaks.copy()
-            self.fit = stat.genextreme.fit(peaks['peaks'].values)
+            self.fit = stat.genextreme.fit(peaks["peaks"].values)
             return self.fit
         except AttributeError:
             self.annual()
             return self.mvs()
 
     def magnitude(self, period_return, estimador):
-        if estimador == 'mvs':
+        if estimador == "mvs":
             self.mvs()
-        elif estimador == 'mml':
+        elif estimador == "mml":
             self.dist_gev.mml()
-        prob = 1-(1 / period_return)
+        prob = 1 - (1 / period_return)
         mag = self.dist_gev.values(prob)
 
         return mag
 
-
-
     def plot_distribution(self, title, estimador, type_function, save=False):
-        if estimador == 'mvs':
+        if estimador == "mvs":
             self.mvs()
-        elif estimador == 'mml':
+        elif estimador == "mml":
             self.mml()
         else:
             raise ValueError("Estimador: [mvs or mml]")
         genextreme = GenExtreme(title, self.fit[0], self.fit[1], self.fit[2])
         data, fig = genextreme.plot(type_function)
         if save:
-            py.image.save_as(fig, filename='gráficos/GEV_%s_%s.png' % (type_function,
-                                                                       estimador))
+            py.image.save_as(
+                fig, filename="gráficos/GEV_%s_%s.png" % (type_function, estimador)
+            )
         return fig, data
 
     def plot_hydrogram(self, save=False):
         hydrogrm = HydrogramAnnual(data=self.data, peaks=self.peaks)
         fig, data = hydrogrm.plot()
         if save:
-            py.image.save_as(fig, filename='gráficos/hidrogama_maximas_anuais.png')
+            py.image.save_as(fig, filename="gráficos/hidrogama_maximas_anuais.png")
 
         return fig, data

@@ -108,10 +108,16 @@ class Parcial(object):
         return self.peaks
 
     def __peaks_type_event(self, lista):
+
+        valid_values = []
+        for i in lista:
+            if not pd.isna(i):
+                valid_values.append(i)
+
         if self.type_event == "flood":
-            return max(lista)
+            return max(valid_values)
         elif self.type_event == "drought":
-            return min(lista)
+            return min(valid_values)
         else:
             return "Type Event Erro!"
 
